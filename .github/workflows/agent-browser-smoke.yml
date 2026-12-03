@@ -1,0 +1,56 @@
+name: Agent Browser Windows - Smoke
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/agent-browser-smoke.yml]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  browser:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - name: Download and verify official Windows CLI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force browser-test, browser-tools | Out-Null
+          $bin = Join-Path $PWD 'browser-tools/agent-browser.exe'
+          Invoke-WebRequest -Uri 'https://github.com/vercel-labs/agent-browser/releases/download/v0.45.0/agent-browser-win32-x64.exe' -OutFile $bin
+          if ((Get-FileHash $bin -Algorithm SHA256).Hash -ne '191a4a04bed6fbecc0260eb0fe73f1ab3779a9595bb74e414606b4f57a0ff120') { throw 'SHA256 mismatch' }
+          & $bin --version
+          if ($LASTEXITCODE -ne 0) { throw 'CLI version failed' }
+          & $bin install
+          if ($LASTEXITCODE -ne 0) { throw 'Browser installation failed' }
+      - name: Verify navigation and interactive commands on a harmless fixture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bin = Join-Path $PWD 'browser-tools/agent-browser.exe'
+          function Invoke-Browser {
+            & $bin @args
+            if ($LASTEXITCODE -ne 0) { throw "Browser command failed: $($args[0])" }
+          }
+          try {
+            Invoke-Browser open 'https://example.com'
+            Invoke-Browser snapshot -i | Tee-Object -FilePath browser-test/snapshot.txt
+            Invoke-Browser screenshot browser-test/example.png
+            $fixture = '<html><title>APEX browser fixture</title><body><label for="entry">Test input</label><input id="entry"><button onclick="document.getElementById(''result'').textContent=document.getElementById(''entry'').value">Apply</button><p id="result">Pending</p></body></html>'
+            $url = 'data:text/html;base64,' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($fixture))
+            Invoke-Browser open $url
+            Invoke-Browser fill '#entry' 'APEX BROWSER PASS'
+            Invoke-Browser click 'button'
+            $actual = Invoke-Browser get text '#result'
+            if (($actual | Out-String).Trim() -ne 'APEX BROWSER PASS') { throw "Unexpected fixture result: $actual" }
+            Invoke-Browser screenshot browser-test/interaction.png
+            'APEX BROWSER PASS' | Tee-Object -FilePath browser-test/result.txt
+          } finally {
+            & $bin close
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: agent-browser-smoke-evidence
+          path: browser-test/
+          retention-days: 7
+          if-no-files-found: warn
