@@ -9,7 +9,7 @@ jobs:
   probe:
     if: github.actor == github.repository_owner && github.ref == 'refs/heads/main'
     runs-on: windows-latest
-    timeout-minutes: 8
+    timeout-minutes: 10
     steps:
       - name: Install verified browser CLI
         shell: pwsh
@@ -29,16 +29,16 @@ jobs:
           if ($env:JUMP_SHARE_URL -notmatch '^https://jumpto\.me/[0-9]{3}-[0-9]{3}-[0-9]{3}/?$') { throw 'Add a valid Jump sharing URL as the JUMP_SHARE_URL repository secret.' }
           $bin = Join-Path $PWD 'agent-browser.exe'
           try {
-            & $bin --session share-probe open $env:JUMP_SHARE_URL *> $null
+            & $bin --session share-probe --headed open $env:JUMP_SHARE_URL *> $null
             if ($LASTEXITCODE -ne 0) { throw 'Share page navigation failed.' }
-            & $bin --session share-probe wait 3000 *> $null
-            $classification = & $bin --session share-probe eval '(()=>{const t=(document.body?.innerText||"").toLowerCase();return JSON.stringify({jumpDomain:/^(?:[a-z0-9-]+\.)?(?:jumpdesktop\.com|jumpto\.me)$/i.test(location.hostname),browserOption:/connect.{0,30}(browser|web)|browser.{0,30}connect|web client|open in browser|continue in browser|use.{0,15}browser/i.test(t),authPrompt:/sign in|log in|login|authenticate/i.test(t),expiredOrUnavailable:/expired|invalid link|not available|offline|not found/i.test(t)})})()' 2>$null
+            & $bin --session share-probe wait 10000 *> $null
+            $classification = & $bin --session share-probe eval '(()=>{const t=(document.body?.innerText||"").toLowerCase();const controls=[...document.querySelectorAll('button,a,[role=button]')].map(e=>[e.innerText,e.getAttribute('aria-label'),e.getAttribute('title')].join(' ')).join(' ').toLowerCase();return JSON.stringify({jumpDomain:/^(?:[a-z0-9-]+\.)?(?:jumpdesktop\.com|jumpto\.me)$/i.test(location.hostname),browserOption:/connect.{0,30}(browser|web)|browser.{0,30}connect|web client|open in browser|continue in browser|use.{0,15}browser|connect via web|connect in web|web browser/i.test(t+' '+controls),authPrompt:/sign in|log in|login|authenticate/i.test(t),expiredOrUnavailable:/expired|invalid link|not available|offline|not found|no longer valid|not online|not active/i.test(t),hasVisibleText:t.trim().length>0,hasControls:document.querySelectorAll('button,a,[role=button]').length>0,launchNative:/open jump desktop|launch jump desktop|open in app|download jump desktop|install jump desktop|connect using.{0,20}app/i.test(t+' '+controls),loading:/loading|please wait|connecting/i.test(t),browserUnsupported:/unsupported browser|browser not supported|not supported.{0,20}browser/i.test(t),browserMentioned:/browser|web client/i.test(t+' '+controls)})})()' 2>$null
             if ($LASTEXITCODE -ne 0) { throw 'Page classification failed.' }
             $classification = ($classification | Out-String).Trim()
             # Only emit validated boolean flags, never page contents, URLs, DOM or screenshots.
             $flags = $classification | ConvertFrom-Json
             if ($flags -is [string]) { $flags = $flags | ConvertFrom-Json }
-            foreach ($key in @('jumpDomain','browserOption','authPrompt','expiredOrUnavailable')) {
+            foreach ($key in @('jumpDomain','browserOption','authPrompt','expiredOrUnavailable','hasVisibleText','hasControls','launchNative','loading','browserUnsupported','browserMentioned')) {
               if ($flags.$key -isnot [bool]) { throw 'Unexpected classification format.' }
               Write-Output ($key + '=' + $flags.$key)
             }
