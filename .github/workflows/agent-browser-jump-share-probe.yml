@@ -1,6 +1,9 @@
 name: Agent Browser - Jump Share Probe
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/agent-browser-jump-share-probe.yml]
 permissions: {}
 jobs:
   probe:
