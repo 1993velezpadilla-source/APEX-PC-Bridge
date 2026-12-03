@@ -1,0 +1,17 @@
+name: APEX PC Bridge - Smoke
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  smoke:
+    if: github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Windows, X64, apex-isolated]
+    timeout-minutes: 3
+    steps:
+      - name: Check connection without exposing personal data
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Write-Output 'APEX PC BRIDGE CONNECTED'
+          Write-Output ('PowerShell major: ' + $PSVersionTable.PSVersion.Major)
+          Write-Output 'Smoke test PASS'
