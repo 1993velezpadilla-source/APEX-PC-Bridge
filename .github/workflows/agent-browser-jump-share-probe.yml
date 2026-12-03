@@ -26,7 +26,66 @@ jobs:
           JUMP_SHARE_URL: ${{ secrets.JUMP_SHARE_URL }}
         run: |
           $ErrorActionPreference = 'Stop'
-          if ($env:JUMP_SHARE_URL -notmatch '^https://jumpto\.me/[0-9]{3}-[0-9]{3}-[0-9]{3}/?$') { throw 'Add a valid Jump sharing URL as the JUMP_SHARE_URL repository secret.' }
+          if ($env:JUMP_SHARE_URL -notmatch '^https://jumpto\.me/[0-9]{3}-[0-9]{3}-[0-9]{3}/?
+          if ($env:JUMP_SHARE_URL.StartsWith('https://app.jumpdesktop.com/jump#')) { Write-Output 'inputType=direct-web' } else { Write-Output 'inputType=short-share' }
+          $bin = Join-Path $PWD 'agent-browser.exe'
+          try {
+            & $bin --session share-probe --headed open $env:JUMP_SHARE_URL *> $null
+            if ($LASTEXITCODE -ne 0) { throw 'Share page navigation failed.' }
+            & $bin --session share-probe wait 10000 *> $null
+            $classification = & $bin --session share-probe eval '(()=>{const t=(document.body?.innerText||"").toLowerCase();const controls=[...document.querySelectorAll("button,a,[role=button]")].map(e=>[e.innerText,e.getAttribute("aria-label"),e.getAttribute("title")].join(" ")).join(" ").toLowerCase();return JSON.stringify({jumpDomain:/^(?:[a-z0-9-]+\.)?(?:jumpdesktop\.com|jumpto\.me)$/i.test(location.hostname),browserOption:/connect.{0,30}(browser|web)|browser.{0,30}connect|web client|open in browser|continue in browser|use.{0,15}browser|connect via web|connect in web|web browser/i.test(t+" "+controls),authPrompt:/sign in|log in|login|authenticate/i.test(t),expiredOrUnavailable:/expired|invalid link|not available|offline|not found|no longer valid|not online|not active/i.test(t),hasVisibleText:t.trim().length>0,hasControls:document.querySelectorAll("button,a,[role=button]").length>0,launchNative:/open jump desktop|launch jump desktop|open in app|download jump desktop|install jump desktop|connect using.{0,20}app/i.test(t+" "+controls),loading:/loading|please wait|connecting/i.test(t),browserUnsupported:/unsupported browser|browser not supported|not supported.{0,20}browser/i.test(t),browserMentioned:/browser|web client/i.test(t+" "+controls)})})()' 2>$null
+            if ($LASTEXITCODE -ne 0) { throw 'Page classification failed.' }
+            $classification = ($classification | Out-String).Trim()
+            # Only emit validated boolean flags, never page contents, URLs, DOM or screenshots.
+            $flags = $classification | ConvertFrom-Json
+            if ($flags -is [string]) { $flags = $flags | ConvertFrom-Json }
+            foreach ($key in @('jumpDomain','browserOption','authPrompt','expiredOrUnavailable','hasVisibleText','hasControls','launchNative','loading','browserUnsupported','browserMentioned')) {
+              if ($flags.$key -isnot [bool]) { throw 'Unexpected classification format.' }
+              Write-Output ($key + '=' + $flags.$key)
+            }
+            # Inspect only fixed diagnostic labels, never arbitrary page strings.
+            $details = & $bin --session share-probe eval '(()=>{const nodes=[...document.querySelectorAll("button,a,[role=button],select,summary,[aria-haspopup],iframe")];const terms=["browser","web","connect","open","download","install","jump desktop","continue","share","join","native","app","allow","accept"];const hits=terms.filter(w=>nodes.some(e=>[e.innerText,e.getAttribute("aria-label"),e.getAttribute("title")].join(" ").toLowerCase().includes(w)));return JSON.stringify({count:nodes.length,frames:document.querySelectorAll("iframe").length,menus:document.querySelectorAll("select,summary,[aria-haspopup]").length,customScheme:nodes.some(e=>/^jump[^:]*:/i.test(e.getAttribute("href")||"")),hits})})()' 2>$null
+            if ($LASTEXITCODE -ne 0) { throw 'Control diagnostics failed.' }
+            $d = (($details | Out-String).Trim() | ConvertFrom-Json)
+            if ($d -is [string]) { $d = $d | ConvertFrom-Json }
+            foreach ($k in @('count','frames','menus')) { Write-Output ($k + '=' + [int]$d.$k) }
+            Write-Output ('customScheme=' + [bool]$d.customScheme)
+            $safe = @('browser','web','connect','open','download','install','jump desktop','continue','share','join','native','app','allow','accept')
+            foreach ($word in $safe) { if ($d.hits -contains $word) { Write-Output ('controlKeyword=' + $word) } }
+            Write-Output 'Landing page probe complete. No remote connection requested.'
+          } finally {
+            & $bin --session share-probe close *> $null
+          }
+ -and $env:JUMP_SHARE_URL -notmatch '^https://app\.jumpdesktop\.com/jump#authcode=[a-zA-Z0-9_-]+&neuronid=[a-zA-Z0-9_-]+&protocol=fluid&rtcv2=1
+          $bin = Join-Path $PWD 'agent-browser.exe'
+          try {
+            & $bin --session share-probe --headed open $env:JUMP_SHARE_URL *> $null
+            if ($LASTEXITCODE -ne 0) { throw 'Share page navigation failed.' }
+            & $bin --session share-probe wait 10000 *> $null
+            $classification = & $bin --session share-probe eval '(()=>{const t=(document.body?.innerText||"").toLowerCase();const controls=[...document.querySelectorAll("button,a,[role=button]")].map(e=>[e.innerText,e.getAttribute("aria-label"),e.getAttribute("title")].join(" ")).join(" ").toLowerCase();return JSON.stringify({jumpDomain:/^(?:[a-z0-9-]+\.)?(?:jumpdesktop\.com|jumpto\.me)$/i.test(location.hostname),browserOption:/connect.{0,30}(browser|web)|browser.{0,30}connect|web client|open in browser|continue in browser|use.{0,15}browser|connect via web|connect in web|web browser/i.test(t+" "+controls),authPrompt:/sign in|log in|login|authenticate/i.test(t),expiredOrUnavailable:/expired|invalid link|not available|offline|not found|no longer valid|not online|not active/i.test(t),hasVisibleText:t.trim().length>0,hasControls:document.querySelectorAll("button,a,[role=button]").length>0,launchNative:/open jump desktop|launch jump desktop|open in app|download jump desktop|install jump desktop|connect using.{0,20}app/i.test(t+" "+controls),loading:/loading|please wait|connecting/i.test(t),browserUnsupported:/unsupported browser|browser not supported|not supported.{0,20}browser/i.test(t),browserMentioned:/browser|web client/i.test(t+" "+controls)})})()' 2>$null
+            if ($LASTEXITCODE -ne 0) { throw 'Page classification failed.' }
+            $classification = ($classification | Out-String).Trim()
+            # Only emit validated boolean flags, never page contents, URLs, DOM or screenshots.
+            $flags = $classification | ConvertFrom-Json
+            if ($flags -is [string]) { $flags = $flags | ConvertFrom-Json }
+            foreach ($key in @('jumpDomain','browserOption','authPrompt','expiredOrUnavailable','hasVisibleText','hasControls','launchNative','loading','browserUnsupported','browserMentioned')) {
+              if ($flags.$key -isnot [bool]) { throw 'Unexpected classification format.' }
+              Write-Output ($key + '=' + $flags.$key)
+            }
+            # Inspect only fixed diagnostic labels, never arbitrary page strings.
+            $details = & $bin --session share-probe eval '(()=>{const nodes=[...document.querySelectorAll("button,a,[role=button],select,summary,[aria-haspopup],iframe")];const terms=["browser","web","connect","open","download","install","jump desktop","continue","share","join","native","app","allow","accept"];const hits=terms.filter(w=>nodes.some(e=>[e.innerText,e.getAttribute("aria-label"),e.getAttribute("title")].join(" ").toLowerCase().includes(w)));return JSON.stringify({count:nodes.length,frames:document.querySelectorAll("iframe").length,menus:document.querySelectorAll("select,summary,[aria-haspopup]").length,customScheme:nodes.some(e=>/^jump[^:]*:/i.test(e.getAttribute("href")||"")),hits})})()' 2>$null
+            if ($LASTEXITCODE -ne 0) { throw 'Control diagnostics failed.' }
+            $d = (($details | Out-String).Trim() | ConvertFrom-Json)
+            if ($d -is [string]) { $d = $d | ConvertFrom-Json }
+            foreach ($k in @('count','frames','menus')) { Write-Output ($k + '=' + [int]$d.$k) }
+            Write-Output ('customScheme=' + [bool]$d.customScheme)
+            $safe = @('browser','web','connect','open','download','install','jump desktop','continue','share','join','native','app','allow','accept')
+            foreach ($word in $safe) { if ($d.hits -contains $word) { Write-Output ('controlKeyword=' + $word) } }
+            Write-Output 'Landing page probe complete. No remote connection requested.'
+          } finally {
+            & $bin --session share-probe close *> $null
+          }
+) { throw 'Add a valid Jump sharing or direct browser URL as the JUMP_SHARE_URL repository secret.' }
           $bin = Join-Path $PWD 'agent-browser.exe'
           try {
             & $bin --session share-probe --headed open $env:JUMP_SHARE_URL *> $null
