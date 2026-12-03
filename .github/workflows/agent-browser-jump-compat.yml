@@ -1,0 +1,46 @@
+name: Agent Browser - Jump Web Compatibility
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/agent-browser-jump-compat.yml]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  compatibility:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Install verified browser CLI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bin = Join-Path $PWD 'agent-browser.exe'
+          Invoke-WebRequest 'https://github.com/vercel-labs/agent-browser/releases/download/v0.45.0/agent-browser-win32-x64.exe' -OutFile $bin
+          if ((Get-FileHash $bin).Hash -ne '191a4a04bed6fbecc0260eb0fe73f1ab3779a9595bb74e414606b4f57a0ff120') { throw 'SHA256 mismatch' }
+          & $bin install
+          if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
+      - name: Check public Jump Desktop web application
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bin = Join-Path $PWD 'agent-browser.exe'
+          & $bin --session apex-compat open 'https://app.jumpdesktop.com/'
+          if ($LASTEXITCODE -ne 0) { throw 'Navigation failed' }
+          & $bin --session apex-compat wait 2500
+          & $bin --session apex-compat get title
+          & $bin --session apex-compat get url
+          & $bin --session apex-compat snapshot -i
+          & $bin --session apex-compat eval 'JSON.stringify({secureContext:isSecureContext,webRTC:typeof RTCPeerConnection==="function",webSocket:typeof WebSocket==="function",canvas:typeof HTMLCanvasElement==="function",webAssembly:typeof WebAssembly==="object"})'
+          if ($LASTEXITCODE -ne 0) { throw 'Browser capability probe failed' }
+      - name: Check session continuity across workflow steps
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bin = Join-Path $PWD 'agent-browser.exe'
+          try {
+            $url = & $bin --session apex-compat get url
+            if ($LASTEXITCODE -ne 0 -or ($url | Out-String) -notmatch 'jumpdesktop\.com') { throw 'Jump Desktop page was not retained' }
+            Write-Output 'SESSION CONTINUITY PASS (same job only)'
+          } finally {
+            & $bin --session apex-compat close
+          }
