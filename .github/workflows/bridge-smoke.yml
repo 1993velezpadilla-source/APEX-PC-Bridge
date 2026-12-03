@@ -9,7 +9,7 @@ jobs:
     timeout-minutes: 3
     steps:
       - name: Check connection without exposing personal data
-        shell: pwsh
+        shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
           Write-Output 'APEX PC BRIDGE CONNECTED'
