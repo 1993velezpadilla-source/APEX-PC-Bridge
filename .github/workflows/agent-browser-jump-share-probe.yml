@@ -1,0 +1,45 @@
+name: Agent Browser - Jump Share Probe
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  probe:
+    if: github.actor == github.repository_owner && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - name: Install verified browser CLI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bin = Join-Path $PWD 'agent-browser.exe'
+          Invoke-WebRequest 'https://github.com/vercel-labs/agent-browser/releases/download/v0.45.0/agent-browser-win32-x64.exe' -OutFile $bin
+          if ((Get-FileHash $bin).Hash -ne '191a4a04bed6fbecc0260eb0fe73f1ab3779a9595bb74e414606b4f57a0ff120') { throw 'SHA256 mismatch' }
+          & $bin install
+          if ($LASTEXITCODE -ne 0) { throw 'Install failed' }
+      - name: Classify the approved screen sharing landing page
+        shell: pwsh
+        env:
+          JUMP_SHARE_URL: ${{ secrets.JUMP_SHARE_URL }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:JUMP_SHARE_URL -notmatch '^https://jumpto\.me/[0-9]{3}-[0-9]{3}-[0-9]{3}/?$') { throw 'Add a valid Jump sharing URL as the JUMP_SHARE_URL repository secret.' }
+          $bin = Join-Path $PWD 'agent-browser.exe'
+          try {
+            & $bin --session share-probe open $env:JUMP_SHARE_URL *> $null
+            if ($LASTEXITCODE -ne 0) { throw 'Share page navigation failed.' }
+            & $bin --session share-probe wait 3000 *> $null
+            $classification = & $bin --session share-probe eval '(()=>{const t=(document.body?.innerText||"").toLowerCase();return JSON.stringify({jumpDomain:/^(?:[a-z0-9-]+\.)?(?:jumpdesktop\.com|jumpto\.me)$/i.test(location.hostname),browserOption:/connect.{0,30}(browser|web)|browser.{0,30}connect|web client|open in browser|continue in browser|use.{0,15}browser/i.test(t),authPrompt:/sign in|log in|login|authenticate/i.test(t),expiredOrUnavailable:/expired|invalid link|not available|offline|not found/i.test(t)})})()' 2>$null
+            if ($LASTEXITCODE -ne 0) { throw 'Page classification failed.' }
+            $classification = ($classification | Out-String).Trim()
+            # Only emit validated boolean flags, never page contents, URLs, DOM or screenshots.
+            $flags = $classification | ConvertFrom-Json
+            if ($flags -is [string]) { $flags = $flags | ConvertFrom-Json }
+            foreach ($key in @('jumpDomain','browserOption','authPrompt','expiredOrUnavailable')) {
+              if ($flags.$key -isnot [bool]) { throw 'Unexpected classification format.' }
+              Write-Output ($key + '=' + $flags.$key)
+            }
+            Write-Output 'Landing page probe complete. No remote connection requested.'
+          } finally {
+            & $bin --session share-probe close *> $null
+          }
