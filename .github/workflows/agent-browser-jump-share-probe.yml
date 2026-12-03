@@ -42,6 +42,15 @@ jobs:
               if ($flags.$key -isnot [bool]) { throw 'Unexpected classification format.' }
               Write-Output ($key + '=' + $flags.$key)
             }
+            # Inspect only fixed diagnostic labels, never arbitrary page strings.
+            $details = & $bin --session share-probe eval '(()=>{const nodes=[...document.querySelectorAll("button,a,[role=button],select,summary,[aria-haspopup],iframe")];const terms=["browser","web","connect","open","download","install","jump desktop","continue","share","join","native","app","allow","accept"];const hits=terms.filter(w=>nodes.some(e=>[e.innerText,e.getAttribute("aria-label"),e.getAttribute("title")].join(" ").toLowerCase().includes(w)));return JSON.stringify({count:nodes.length,frames:document.querySelectorAll("iframe").length,menus:document.querySelectorAll("select,summary,[aria-haspopup]").length,customScheme:nodes.some(e=>/^jump[^:]*:/i.test(e.getAttribute("href")||"")),hits})})()' 2>$null
+            if ($LASTEXITCODE -ne 0) { throw 'Control diagnostics failed.' }
+            $d = (($details | Out-String).Trim() | ConvertFrom-Json)
+            if ($d -is [string]) { $d = $d | ConvertFrom-Json }
+            foreach ($k in @('count','frames','menus')) { Write-Output ($k + '=' + [int]$d.$k) }
+            Write-Output ('customScheme=' + [bool]$d.customScheme)
+            $safe = @('browser','web','connect','open','download','install','jump desktop','continue','share','join','native','app','allow','accept')
+            foreach ($word in $safe) { if ($d.hits -contains $word) { Write-Output ('controlKeyword=' + $word) } }
             Write-Output 'Landing page probe complete. No remote connection requested.'
           } finally {
             & $bin --session share-probe close *> $null
