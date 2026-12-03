@@ -1,0 +1,61 @@
+name: Ubuntu Browser - Visual Input Smoke
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/ubuntu-browser-smoke.yml]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Playwright Chromium and virtual display
+        run: |
+          npm install --no-audit --no-fund --save-exact playwright@1.58.2
+          npx playwright install --with-deps chromium
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb xauth
+      - name: Verify visible browser and coordinate input
+        run: |
+          mkdir -p evidence
+          cat > smoke.cjs <<'JS'
+          const {chromium} = require('playwright');
+          (async () => {
+            const browser = await chromium.launch({headless:false});
+            try {
+              const page = await browser.newPage({viewport:{width:1280,height:800}});
+              await page.setContent('<canvas id="screen" width="640" height="400" style="background:#ddd" tabindex="0"></canvas><p id="result">pending</p>');
+              await page.evaluate(() => {
+                const c=document.querySelector('canvas');
+                c.addEventListener('click', e => { c.focus(); c.dataset.clicked=String(e.offsetX===100&&e.offsetY===100); });
+                c.addEventListener('keydown', e => { if(c.dataset.clicked==='true'&&e.key==='A')document.querySelector('#result').textContent='PASS'; });
+              });
+              const box=await page.locator('canvas').boundingBox();
+              await page.mouse.click(box.x+100,box.y+100);
+              await page.keyboard.press('Shift+A');
+              if(await page.locator('#result').textContent()!=='PASS')throw Error('Coordinate/keyboard input failed');
+              await page.screenshot({path:'evidence/visual-input.png'});
+              console.log('CANVAS COORDINATE AND KEYBOARD INPUT PASS');
+              await page.goto('https://app.jumpdesktop.com/',{waitUntil:'domcontentloaded',timeout:45000});
+              await page.waitForTimeout(3000);
+              const u=new URL(page.url());
+              if(u.hostname!=='app.jumpdesktop.com')throw Error('Unexpected destination');
+              const capabilities=await page.evaluate(()=>({secure:isSecureContext,rtc:typeof RTCPeerConnection==='function',canvas:typeof HTMLCanvasElement==='function',ws:typeof WebSocket==='function'}));
+              if(!Object.values(capabilities).every(Boolean))throw Error('Missing required browser API');
+              console.log('JUMP PUBLIC CLIENT REACHABLE',JSON.stringify(capabilities));
+              console.log('Authentication and remote desktop were not attempted.');
+            } finally { await browser.close(); }
+          })().catch(e=>{console.error(e.message);process.exitCode=1});
+          JS
+          xvfb-run -a node smoke.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ubuntu-visual-fixture-evidence
+          path: evidence/
+          retention-days: 3
+          if-no-files-found: warn
